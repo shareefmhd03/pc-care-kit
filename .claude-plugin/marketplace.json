@@ -1,0 +1,15 @@
+{
+  "name": "pc-care-kit",
+  "description": "Consent-first Windows tune-up skills for Claude Code that never run as Administrator",
+  "owner": {
+    "name": "pc-care-kit maintainers"
+  },
+  "plugins": [
+    {
+      "name": "pc-care",
+      "description": "Read-only PC scan plus user-approved cache cleanup and startup changes. Skills: tuneup, disk, startup, memory, hardware.",
+      "category": "productivity",
+      "source": "./plugins/pc-care"
+    }
+  ]
+}

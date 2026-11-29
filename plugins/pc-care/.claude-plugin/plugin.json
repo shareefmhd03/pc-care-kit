@@ -1,0 +1,8 @@
+{
+  "name": "pc-care",
+  "description": "Consent-first Windows tune-up that never runs as Administrator: /pc-care:tuneup, /pc-care:disk, /pc-care:startup, /pc-care:memory, /pc-care:hardware",
+  "version": "1.0.0",
+  "author": {
+    "name": "pc-care-kit maintainers"
+  }
+}
