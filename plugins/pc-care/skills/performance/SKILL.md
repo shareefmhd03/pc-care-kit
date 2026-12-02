@@ -22,7 +22,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "<scripts>\<name>.
 
 This skill changes nothing. It never changes a power plan or power mode, never sets a priority or
 affinity, never ends a program (including one that is not responding), never installs or updates a
-driver, and never touches BIOS settings. Every fix goes in the "for you to do" list.
+driver, and never touches BIOS settings. Every fix is a list of steps the user carries out.
 
 ## 1. Ask first
 
@@ -47,7 +47,8 @@ limits such as heat or a power cap show only under load.
 
 `perf.json` holds: `Sample` (load state and what limited the PC), `Cpu`, `Power`, `TopCpu`,
 `NotResponding`, `Restricted`, `Memory`, `Graphics`, `Disk`, `System` and `Findings`. Each finding has a
-severity, the evidence and the route for the user.
+severity, the evidence, `Steps` (what the user does to resolve it) and sometimes `Open` (the Windows
+screen for the first step).
 
 ## 3. Explain
 
@@ -91,30 +92,26 @@ skill without going through those steps.
 If there are no findings and nothing was under pressure, say so plainly. Do not invent a problem. Offer
 to run the check again while the slow task is running.
 
-## 4. For you to do
+## 4. Steps to resolve
 
-Give each finding's `Route` as a step for the user, most important first. Common ones:
+Keep this short. For each finding, High first, give one line saying what is wrong and then its `Steps`
+as a numbered list, in the script's own words. Do not pad them with background, and do not add steps
+of your own. Leave out `Info` findings that do not bear on what the user asked about; mention them in
+one line at the end.
 
-| Finding | Where the user goes |
-|---|---|
-| Power mode or plan holding the processor back | Settings > System > Power & battery > Power mode (`ms-settings:powersleep`); Power Options (`powercfg.cpl`) for the maximum processor state |
-| Heat or firmware limiting speed | Clear vents, hard surface, dust; the PC maker's control app (quiet or eco mode); the right charger |
-| Program on the wrong graphics chip | Settings > System > Display > Graphics (`ms-settings:display-advancedgraphics`) |
-| Monitor on the motherboard port | Move the cable to the graphics card |
-| No graphics driver, or a device problem | Windows Update > Advanced options > Optional updates (`ms-settings:windowsupdate`), or the maker's official support page; Device Manager (`devmgmt.msc`) |
-| Lower refresh rate than the screen supports | Settings > System > Display > Advanced display (`ms-settings:display-advanced`) |
-| Memory below rated speed or not fully usable | BIOS setup, following the PC or motherboard maker's manual |
-| Single memory module | Add a matching module if there is a free slot |
-| Memory full | Close programs; `/pc-care:memory` |
-| Disk nearly full, cache build-up | `/pc-care:disk` |
-| Programs starting with Windows | `/pc-care:startup` |
-| Program not responding, low priority or pinned | Task Manager; the user closes or changes it themselves |
+Where a finding has `Open`, offer once to open that screen, and on a yes run `Start-Process <Open>`.
+Only these values may be opened: anything starting with `ms-settings:`, and exactly `powercfg.cpl`,
+`sysdm.cpl`, `devmgmt.msc` or `taskmgr`. Opening the screen is all the kit does: the user changes the
+setting, ends the task or fits the part themselves.
 
-You may open a Settings page or Control Panel page for the user with `Start-Process <uri>` after they say
-yes. Do not give registry edits, `powercfg` commands, "debloat" scripts or third-party tuning and driver
+Steps that point to another skill (`/pc-care:disk`, `/pc-care:memory`, `/pc-care:startup`) are done there,
+under that skill's approval rules.
+
+Do not give registry edits, `powercfg` commands, "debloat" scripts or third-party tuning and driver
 tools, and do not suggest switching off security features to gain speed.
 
-## 5. Close
+## 5. Confirm
 
-Do not promise a gain. If the user makes a change and wants to see its effect, run `perf.ps1` again under
-the same load and compare the two reports.
+Do not promise a gain. When the user says they have done a step, run `perf.ps1` again (under the same
+load, if there was one) and tell them whether that finding is gone and how the figures changed. BIOS and
+hardware steps need a restart first, so for those tell the user to run the check again afterwards.

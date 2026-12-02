@@ -17,10 +17,12 @@ $runDir = Get-RunDir $RunId
 $now = Get-Date
 
 $findings = New-Object System.Collections.ArrayList
-function Add-Finding([string]$Severity, [string]$Area, [string]$Title, [string]$Evidence, [string]$Route) {
+function Add-Finding([string]$Severity, [string]$Area, [string]$Title, [string]$Evidence, [string[]]$Steps, [string]$Open) {
     [void]$findings.Add([ordered]@{
-        Severity = $Severity; Area = $Area; Title = $Title
-        Evidence = (ConvertTo-SafeText $Evidence 300); Route = $Route
+        Severity = $Severity; Area = $Area; Title = (ConvertTo-SafeText $Title 120)
+        Evidence = (ConvertTo-SafeText $Evidence 300)
+        Steps = @($Steps)                                # what the user does to resolve it
+        Open = if ($Open) { $Open } else { $null }       # Windows screen for step 1, if there is one
     })
 }
 function Get-Avg($Values) {
@@ -346,52 +348,92 @@ foreach ($n in $diskBusy.Keys) {
 }
 
 # ================================================================ findings
-$powerRoute = 'Settings > System > Power & battery > Power mode (ms-settings:powersleep)'
-$planRoute = 'Control Panel > Power Options > Change plan settings > Change advanced power settings > Processor power management (powercfg.cpl)'
-$makerRoute = "the PC maker's own control app (performance / quiet / eco mode) and BIOS setup"
+# Each finding carries the steps that resolve it, written for the user to carry out, and where
+# one exists, the Windows screen to open (Open). The kit itself changes none of these settings.
+$closeSteps = @(
+    'Close programs and browser tabs you are not using.',
+    'Run /pc-care:memory to see what is using the memory.',
+    'Run /pc-care:startup to stop programs you do not need from starting with Windows.',
+    'If memory is full during your normal work, the lasting fix is more RAM.'
+)
 
 # ---- CPU ----
 if ($null -ne $maxState -and $maxState -lt 100) {
     Add-Finding 'Medium' 'CPU' "Power plan caps the processor at $maxState% of its speed" `
-        "Maximum processor state is $maxState% for the current power source. 99% is a common tweak that switches turbo boost off." $planRoute
+        "Maximum processor state is $maxState% for the current power source. 99% is a common tweak that switches turbo boost off." @(
+        'Open Power Options > Change plan settings > Change advanced power settings.',
+        'Expand Processor power management > Maximum processor state and set it to 100%.',
+        "If that setting is not listed, the PC maker's control app owns it: choose its balanced or performance mode."
+    ) 'powercfg.cpl'
 }
 if ($planGuid -eq 'a1841308-8541-4fab-bc81-f71556f20b4a') {
-    Add-Finding 'Medium' 'CPU' 'The Power saver plan is active' 'Power saver trades speed for battery life.' $planRoute
+    Add-Finding 'Medium' 'CPU' 'The Power saver plan is active' 'Power saver trades speed for battery life.' @(
+        'Open Power Options and select Balanced.'
+    ) 'powercfg.cpl'
 }
 if ($modeName -eq 'Best power efficiency') {
-    Add-Finding 'Medium' 'CPU' 'Windows power mode is set to Best power efficiency' 'This mode keeps the processor at lower speeds.' $powerRoute
+    Add-Finding 'Medium' 'CPU' 'Windows power mode is set to Best power efficiency' 'This mode keeps the processor at lower speeds.' @(
+        'Open Settings > System > Power & battery.',
+        'Set Power mode to Balanced or Best performance.'
+    ) 'ms-settings:powersleep'
 }
 if ($onBattery) {
-    Add-Finding 'Info' 'CPU' 'Running on battery' 'Most laptops lower processor and graphics speed on battery. Compare again while plugged in.' 'Plug in the charger'
+    Add-Finding 'Info' 'CPU' 'Running on battery' 'Most laptops lower processor and graphics speed on battery.' @(
+        'Plug in the charger, then run this check again to compare.'
+    ) ''
 }
 $throttled = @($zones | Where-Object { $_.PassiveLimitPct -gt 0 -and $_.PassiveLimitPct -lt 100 })
 if ($throttled.Count) {
     $z = $throttled | Sort-Object PassiveLimitPct | Select-Object -First 1
     Add-Finding 'High' 'CPU' 'Heat is limiting the processor right now' `
-        "Thermal zone $($z.Zone) allows only $($z.PassiveLimitPct)% speed (reported $($z.TempC) C)." `
-        'Clear the air vents, use the PC on a hard surface, clean out dust; a technician can renew thermal paste'
+        "Thermal zone $($z.Zone) allows only $($z.PassiveLimitPct)% speed (reported $($z.TempC) C)." @(
+        'Put the PC on a hard, flat surface and keep every air vent clear.',
+        'With the PC switched off, blow the dust out of the vents and fans.',
+        "In the PC maker's control app, pick a balanced or performance fan mode instead of quiet.",
+        'If it still throttles, have a technician clean the cooler and renew the thermal paste.'
+    ) ''
 }
 if ($fwLimitEvents -gt 0) {
     Add-Finding 'Medium' 'CPU' 'Firmware has been limiting processor speed' `
-        "$fwLimitEvents Kernel-Processor-Power event 37 entries in the last 7 days (speed limited by system firmware). Usual causes: heat, a weak or wrong charger, a quiet or eco mode." $makerRoute
+        "$fwLimitEvents Kernel-Processor-Power event 37 entries in the last 7 days (speed limited by system firmware)." @(
+        'Use the original charger at its full wattage, plugged straight into the PC.',
+        "In the PC maker's control app, switch off quiet, eco or battery-saving mode.",
+        'Check cooling: clear vents, hard surface, no dust.',
+        "If it continues, look on the PC maker's support page for a BIOS update that mentions throttling."
+    ) ''
 }
 if ($loadState -eq 'Busy' -and $null -ne $avgPerf -and $avgPerf -lt 75) {
     Add-Finding 'Medium' 'CPU' 'Processor is busy but running well below its base speed' `
-        "Average load $avgUtil% while running at $avgPerf% of base speed ($avgFreq% of maximum frequency)." "$powerRoute; then $makerRoute"
+        "Average load $avgUtil% while running at $avgPerf% of base speed ($avgFreq% of maximum frequency)." @(
+        'Open Settings > System > Power & battery and set Power mode to Best performance.',
+        'On a laptop, plug in the charger.',
+        "In the PC maker's control app, choose its performance mode.",
+        'Run this check again under the same load to see whether the speed recovered.'
+    ) 'ms-settings:powersleep'
 }
 if ($null -ne $avgIrq -and $avgIrq -ge 10) {
     Add-Finding 'Medium' 'CPU' 'A driver or device is taking processor time' `
-        "Interrupt and DPC time averaged $avgIrq% (normally under 2%). Often a network, audio, storage or USB driver." `
-        "Unplug USB devices one at a time to find it; update drivers through Windows Update > Optional updates or the PC maker's support page"
+        "Interrupt and DPC time averaged $avgIrq% (normally under 2%). Often a network, audio, storage or USB driver." @(
+        'Unplug USB devices, hubs and docks one at a time and watch whether the PC speeds up.',
+        'Open Settings > Windows Update > Advanced options > Optional updates and install the driver updates listed.',
+        "If it remains, install the network and audio drivers from the PC maker's official support page."
+    ) 'ms-settings:windowsupdate'
 }
 if ($oneCore.Count -and $threads -ge 4 -and $avgUtil -lt 60) {
     $names = ($oneCore | ForEach-Object { "$($_.Name) ($([math]::Round($_.Cores, 2)) of $threads processors)" }) -join ', '
     Add-Finding 'Info' 'CPU' 'A program is using one full processor while the rest sit idle' `
-        "$names. It is either limited by a single thread (the program cannot spread its work, so total CPU stays low) or stuck in a loop." `
-        "If the program is working, this is its own limit. If it is hung, save your work and close it yourself"
+        "$names. It is either limited by a single thread (the program cannot spread its work, so total CPU stays low) or stuck in a loop." @(
+        'If the program is doing work you asked for, let it finish: this is its own limit, not a PC fault.',
+        'Look in that program for a threads, parallel or hardware acceleration setting.',
+        'If it is doing nothing useful, save your work and close it. If it will not close: Task Manager > select it > End task.'
+    ) 'taskmgr'
 }
 foreach ($nr in $notResponding) {
-    Add-Finding 'High' 'Programs' "Not responding: $($nr.Name)" "Window: $($nr.Window)" 'Wait, or close it yourself from Task Manager (unsaved work in it is lost)'
+    Add-Finding 'High' 'Programs' "Not responding: $($nr.Name)" "Window: $($nr.Window)" @(
+        'Give it a minute in case it is busy.',
+        'If it stays frozen: Task Manager > select it > End task. Unsaved work in that program is lost.',
+        'If it freezes often, update or reinstall that program.'
+    ) 'taskmgr'
 }
 if ($restricted.Count) {
     $names = ($restricted | Select-Object -First 6 | ForEach-Object {
@@ -399,56 +441,89 @@ if ($restricted.Count) {
         "$($_.Name) [$($_.Priority)$bits]"
     }) -join ', '
     Add-Finding 'Info' 'Programs' 'Open programs running at low priority or on fewer processors' `
-        "$names. Efficiency mode, a launcher or a tuning tool usually sets this." 'Task Manager > Details > right-click the program > Set priority / Set affinity, or switch off Efficiency mode'
+        "$names. Efficiency mode, a launcher or a tuning tool usually sets this." @(
+        'Only act if one of these is the program that feels slow.',
+        'Task Manager > Processes > right-click the program > untick Efficiency mode.',
+        'Task Manager > Details > right-click the program > Set priority > Normal, and Set affinity > All Processors.'
+    ) 'taskmgr'
 }
 
 # ---- Memory ----
 if ($os.OSArchitecture -match '32') {
-    Add-Finding 'High' 'Memory' '32-bit Windows can use only about 4 GB of memory' "Installed: $installedGB GB." 'A clean install of 64-bit Windows (back up first)'
+    Add-Finding 'High' 'Memory' '32-bit Windows can use only about 4 GB of memory' "Installed: $installedGB GB." @(
+        'Back up your files.',
+        "Do a clean install of 64-bit Windows using Microsoft's own installer. There is no in-place switch from 32-bit."
+    ) ''
 }
 $reservedGB = $installedGB - $usableGB
 if ($installedGB -gt 0 -and $reservedGB -gt 1.5 -and $reservedGB -gt (0.12 * $installedGB)) {
     Add-Finding 'Medium' 'Memory' 'Windows cannot use all of the installed memory' `
-        "$installedGB GB installed, $usableGB GB usable ($([math]::Round($reservedGB, 1)) GB reserved for hardware). Usual causes: memory given to integrated graphics, a BIOS limit, or a badly seated module." `
-        'BIOS setup (integrated graphics memory, memory remap); msconfig > Boot > Advanced options > Maximum memory should be unticked'
+        "$installedGB GB installed, $usableGB GB usable ($([math]::Round($reservedGB, 1)) GB reserved for hardware)." @(
+        'Press Win+R, run msconfig > Boot > Advanced options, untick Maximum memory, then restart.',
+        'In BIOS setup, lower the memory given to integrated graphics (DVMT or UMA size) if it is set high.',
+        'On a desktop, switch off, unplug, and reseat the memory modules.'
+    ) ''
 }
 $slow = @($modules | Where-Object { $_.BelowRated })
 if ($slow.Count) {
     Add-Finding 'Medium' 'Memory' 'Memory is running below its rated speed' `
-        "$($slow[0].Slot): $($slow[0].RunningMHz) MHz, rated $($slow[0].RatedMHz) MHz. Usually the XMP/EXPO profile is off in BIOS; on many laptops the lower speed is a platform limit." `
-        "BIOS setup, following the PC or motherboard maker's manual"
+        "$($slow[0].Slot): $($slow[0].RunningMHz) MHz, rated $($slow[0].RatedMHz) MHz." @(
+        'Restart and enter BIOS setup (the key is shown at start-up, usually Del or F2).',
+        'Find the memory profile: XMP on Intel boards, EXPO or DOCP on AMD boards. Enable profile 1, save and exit.',
+        'If the PC becomes unstable afterwards, switch the profile off again.',
+        'On a laptop with no such option, the speed is fixed by the maker and there is nothing to change.'
+    ) ''
 }
 if ($modules.Count -eq 1 -and $slots -ge 2) {
     Add-Finding 'Medium' 'Memory' 'One memory module in a board with more slots (likely single-channel)' `
-        "1 module of $installedGB GB, $slots slots reported. Two matched modules run dual-channel, which mainly helps integrated graphics and games. Soldered laptop memory can be misreported here." `
-        'Add a matching module, if the PC has a free slot'
+        "1 module of $installedGB GB, $slots slots reported. Dual-channel mainly helps integrated graphics and games. Soldered laptop memory can be misreported here." @(
+        'Confirm there is a free slot: Task Manager > Performance > Memory > Slots used.',
+        'Buy a module of the same size, type and speed as the one installed.',
+        'Fit it in the free slot, or have a technician do it.'
+    ) 'taskmgr'
 }
 $sizes = @($modules | ForEach-Object { $_.SizeGB } | Sort-Object -Unique)
 if ($modules.Count -ge 2 -and $sizes.Count -gt 1) {
-    Add-Finding 'Info' 'Memory' 'Memory modules are different sizes' "Sizes: $($sizes -join ', ') GB. Mixed modules can run partly single-channel." 'Information only'
+    Add-Finding 'Info' 'Memory' 'Memory modules are different sizes' "Sizes: $($sizes -join ', ') GB. Mixed modules can run partly single-channel." @(
+        'Nothing to do now. If you upgrade, use a matched pair.'
+    ) ''
 }
 if ($null -ne $avgAvailMB -and $totalMB -gt 0 -and ($avgAvailMB -lt 0.08 * $totalMB -or $avgAvailMB -lt 700)) {
-    Add-Finding 'High' 'Memory' 'Memory is nearly full right now' "$([math]::Round($avgAvailMB)) MB available of $totalMB MB." 'Close programs or browser tabs you do not need; /pc-care:memory shows what is using it'
+    Add-Finding 'High' 'Memory' 'Memory is nearly full right now' "$([math]::Round($avgAvailMB)) MB available of $totalMB MB." $closeSteps ''
 } elseif ($null -ne $avgCommit -and $avgCommit -ge 90) {
-    Add-Finding 'High' 'Memory' 'Committed memory is close to the limit' "Commit charge is $avgCommit% of the limit (RAM plus page file)." 'Close programs you do not need; /pc-care:memory shows what is using it'
+    Add-Finding 'High' 'Memory' 'Committed memory is close to the limit' "Commit charge is $avgCommit% of the limit (RAM plus page file)." $closeSteps ''
 }
 if ($null -ne $avgPages -and $avgPages -ge 1000) {
-    Add-Finding 'Medium' 'Memory' 'Windows is swapping memory to disk heavily' "$avgPages pages per second on average during the sample." 'Close programs you do not need; more RAM if this is your normal workload'
+    Add-Finding 'Medium' 'Memory' 'Windows is swapping memory to disk heavily' "$avgPages pages per second on average during the sample." $closeSteps ''
 }
 if ($pageFiles.Count -eq 0) {
-    Add-Finding 'Info' 'Memory' 'No page file is in use' 'Programs can fail or stall when RAM fills and there is no page file.' 'System Properties > Advanced > Performance > Advanced > Virtual memory (sysdm.cpl)'
+    Add-Finding 'Info' 'Memory' 'No page file is in use' 'Programs can fail or stall when RAM fills and there is no page file.' @(
+        'Open System Properties > Advanced > Performance Settings > Advanced > Virtual memory > Change.',
+        'Tick "Automatically manage paging file size for all drives", confirm, and restart.'
+    ) 'sysdm.cpl'
 }
 
 # ---- Graphics ----
+$gfxRoute = 'ms-settings:display-advancedgraphics'
 foreach ($g in $gpus) {
     if ($g.Name -match '(?i)Basic Display') {
-        Add-Finding 'High' 'Graphics' 'No real graphics driver is installed' "Windows is using '$($g.Name)', which has no hardware acceleration." `
-            "Settings > Windows Update > Advanced options > Optional updates, or the PC or graphics maker's official support page"
+        Add-Finding 'High' 'Graphics' 'No real graphics driver is installed' "Windows is using '$($g.Name)', which has no hardware acceleration." @(
+            'Open Settings > Windows Update, check for updates, then Advanced options > Optional updates > Driver updates.',
+            "If no graphics driver is offered, get it from the PC maker's support page (laptops) or the graphics chip maker's official site.",
+            'Restart.'
+        ) 'ms-settings:windowsupdate'
     } elseif ($g.ErrorCode -ne 0) {
-        Add-Finding 'High' 'Graphics' "Graphics device reports a problem: $($g.Name)" "Device Manager error code $($g.ErrorCode)." 'Device Manager (devmgmt.msc) > Display adapters > open the device and read its status'
+        Add-Finding 'High' 'Graphics' "Graphics device reports a problem: $($g.Name)" "Device Manager error code $($g.ErrorCode)." @(
+            'Open Device Manager > Display adapters, double-click the device and read Device status.',
+            'Right-click it > Update driver.',
+            "If the error stays, reinstall the driver from the PC or graphics maker's official site and restart."
+        ) 'devmgmt.msc'
     }
     if ($g.DedicatedMemoryMB -gt 0 -and $g.DedicatedMemoryUsedMB -gt (0.9 * $g.DedicatedMemoryMB)) {
-        Add-Finding 'Medium' 'Graphics' "Graphics memory is almost full: $($g.Name)" "$($g.DedicatedMemoryUsedMB) MB of $($g.DedicatedMemoryMB) MB in use." 'Lower texture quality or resolution in the game or program, or close other graphics-heavy programs'
+        Add-Finding 'Medium' 'Graphics' "Graphics memory is almost full: $($g.Name)" "$($g.DedicatedMemoryUsedMB) MB of $($g.DedicatedMemoryMB) MB in use." @(
+            'In the game or program, lower texture quality first, then resolution.',
+            'Close other graphics-heavy programs: browsers playing video, other games, recording tools.'
+        ) ''
     }
 }
 if ($discrete.Count -and $integrated.Count) {
@@ -456,52 +531,79 @@ if ($discrete.Count -and $integrated.Count) {
     $iOn = @($integrated | Where-Object { $_.DrivesADisplay }).Count
     if (-not $hasBattery -and $dOn -eq 0 -and $iOn -gt 0) {
         Add-Finding 'Medium' 'Graphics' 'The monitor appears to be connected to the motherboard, not the graphics card' `
-            "$($discrete[0].Name) drives no display; $($integrated[0].Name) does." 'Move the monitor cable to a port on the graphics card itself'
+            "$($discrete[0].Name) drives no display; $($integrated[0].Name) does." @(
+            'Switch the PC off.',
+            'Move the monitor cable from the motherboard port to a port on the graphics card (the separate row of ports lower down the back).',
+            'Switch on again.'
+        ) ''
     }
     $dLoad = Get-Max ($discrete | ForEach-Object { $_.LoadAvgPct })
     $iLoad = Get-Max ($integrated | ForEach-Object { $_.LoadAvgPct })
     if ($null -ne $iLoad -and $iLoad -ge 50 -and ($null -eq $dLoad -or $dLoad -lt 5)) {
         Add-Finding 'Medium' 'Graphics' 'Graphics work is running on the integrated chip while the faster one is idle' `
-            "$($integrated[0].Name) averaged $iLoad%; $($discrete[0].Name) averaged $dLoad%." `
-            'Settings > System > Display > Graphics: set the program to High performance (ms-settings:display-advancedgraphics)'
+            "$($integrated[0].Name) averaged $iLoad%; $($discrete[0].Name) averaged $dLoad%." @(
+            'Open Settings > System > Display > Graphics.',
+            'Find the program in the list (or add it), choose Options > High performance, and save.',
+            'Restart that program. On a laptop, also plug in the charger.'
+        ) $gfxRoute
     }
     $saving = @($gpuPrefs | Where-Object { $_.Choice -eq 'Power saving' })
     if ($saving.Count) {
         Add-Finding 'Info' 'Graphics' 'Programs set to use the power-saving graphics chip' `
-            (($saving | Select-Object -First 5 | ForEach-Object { Split-Path $_.App -Leaf }) -join ', ') `
-            'Settings > System > Display > Graphics (ms-settings:display-advancedgraphics)'
+            (($saving | Select-Object -First 5 | ForEach-Object { Split-Path $_.App -Leaf }) -join ', ') @(
+            'Open Settings > System > Display > Graphics.',
+            'For each listed program you want faster, choose Options > High performance (or Let Windows decide) and save.'
+        ) $gfxRoute
     }
 }
 if ($active -and $maxHz -and $active.RefreshHz -le 61 -and $maxHz -ge 75) {
     Add-Finding 'Info' 'Graphics' "Display is running at $($active.RefreshHz) Hz but a higher rate is listed" `
-        "Windows lists up to $maxHz Hz at $($active.Resolution). Laptops may lower the rate on purpose to save power." `
-        'Settings > System > Display > Advanced display > Choose a refresh rate (ms-settings:display-advanced)'
+        "Windows lists up to $maxHz Hz at $($active.Resolution). Laptops may lower the rate on purpose to save power." @(
+        'Open Settings > System > Display > Advanced display.',
+        'Under Choose a refresh rate, pick the highest value.',
+        'If the higher rate is not offered, use a DisplayPort cable or a newer HDMI cable.'
+    ) 'ms-settings:display-advanced'
 }
 
 # ---- Disk ----
 if ($sysDiskHealth -and $sysDiskHealth -ne 'Healthy') {
-    Add-Finding 'High' 'Disk' "System disk health is $sysDiskHealth" 'A failing disk gets slow before it fails.' "Back up now, then use the disk maker's diagnostic tool or a technician"
+    Add-Finding 'High' 'Disk' "System disk health is $sysDiskHealth" 'A failing disk gets slow before it fails.' @(
+        'Back up your files now, before anything else.',
+        "Run the disk maker's own diagnostic tool, or take the PC to a technician.",
+        'Plan to replace the disk.'
+    ) ''
 }
 if ($sysDiskMedia -eq 'HDD') {
-    Add-Finding 'Medium' 'Disk' 'Windows is installed on a mechanical hard disk' 'Start-up, updates and program loading are limited by the disk, whatever the CPU and RAM.' 'Moving Windows to an SSD is the single biggest upgrade for this PC'
+    Add-Finding 'Medium' 'Disk' 'Windows is installed on a mechanical hard disk' 'Start-up, updates and program loading are limited by the disk, whatever the CPU and RAM.' @(
+        'Fit an SSD and move Windows to it (clone the disk, or have a technician do it). This is the biggest single upgrade for this PC.'
+    ) ''
 }
 if ($null -ne $sysFreePct -and $sysFreePct -lt 10) {
-    Add-Finding 'Medium' 'Disk' "System drive is $sysFreePct% free" 'Windows slows down and updates fail when the system drive is nearly full.' '/pc-care:disk'
+    Add-Finding 'Medium' 'Disk' "System drive is $sysFreePct% free" 'Windows slows down and updates fail when the system drive is nearly full.' @(
+        'Run /pc-care:disk to clear cache and temp files you approve.',
+        'Open Settings > System > Storage to see what else is large.',
+        'Move big personal files to another drive, and uninstall programs you no longer use.'
+    ) 'ms-settings:storagesense'
 }
 foreach ($d in $disks) {
     if ($d.ActiveAvgPct -ge 90) {
         Add-Finding 'High' 'Disk' "Disk $($d.Disk) was busy for the whole sample" `
-            "Active $($d.ActiveAvgPct)% of the time, queue $($d.QueueAvg). When the disk is saturated the CPU waits and looks idle." `
-            'Task Manager > Processes > sort by Disk to see which program; Windows Update, antivirus scans and indexing finish on their own'
+            "Active $($d.ActiveAvgPct)% of the time, queue $($d.QueueAvg). When the disk is saturated the CPU waits and looks idle." @(
+            'Open Task Manager > Processes and click the Disk column to see which program is responsible.',
+            'If it is Windows Update, an antivirus scan or search indexing, let it finish (usually under half an hour).',
+            'If it is another program, close it or check its settings.',
+            'If this happens all the time on a mechanical disk, the fix is an SSD.'
+        ) 'taskmgr'
     }
 }
 
 # ---- General ----
+$restartSteps = @('Save your work, then Start > Power > Restart (not Shut down).')
 if ($rebootPending) {
-    Add-Finding 'Info' 'System' 'A restart is pending' 'Windows has updates waiting for a restart.' 'Restart when convenient'
+    Add-Finding 'Info' 'System' 'A restart is pending' 'Windows has updates waiting for a restart.' $restartSteps ''
 }
 if ($null -ne $uptimeH -and $uptimeH -gt 336) {
-    Add-Finding 'Info' 'System' "Windows has been running for $([math]::Round($uptimeH / 24)) days" 'With Fast Startup, Shut down does not fully restart Windows. Restart does.' 'Start > Power > Restart'
+    Add-Finding 'Info' 'System' "Windows has been running for $([math]::Round($uptimeH / 24)) days" 'With Fast Startup, Shut down does not fully restart Windows. Restart does.' $restartSteps ''
 }
 
 $order = @{ High = 0; Medium = 1; Info = 2 }
@@ -569,7 +671,12 @@ foreach ($d in $disks) { Write-Host ("Disk   : {0} active {1}% avg, {2}% peak" -
 Write-Host 'Top CPU users during the sample (1.00 = one full processor):'
 foreach ($p in ($topCpu | Select-Object -First 5)) { Write-Host ("  {0,-32} {1,5}  x{2}" -f $p.Name, $p.CoresUsed, $p.Instances) }
 Write-Host ("Findings: {0}" -f $sorted.Count)
-foreach ($f in $sorted) { Write-Host ("  [{0}] {1}: {2}" -f $f.Severity, $f.Area, $f.Title) }
+foreach ($f in $sorted) {
+    Write-Host ("  [{0}] {1}: {2}" -f $f.Severity, $f.Area, $f.Title)
+    $n = 1
+    foreach ($s in $f.Steps) { Write-Host ("      {0}. {1}" -f $n, $s); $n++ }
+    if ($f.Open) { Write-Host ("      open: {0}" -f $f.Open) }
+}
 if ($loadState -eq 'Idle' -and -not $oneCore.Count) {
     Write-Host 'Note: the PC was idle during the sample. Speed limits that only show under load cannot be judged; run again while the slow task is running.'
 }

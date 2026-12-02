@@ -20,7 +20,8 @@ Windows system files, machine-wide settings, security features or installed soft
 ### What the performance check looks for
 
 `/pc-care:performance` watches the PC for a few seconds (longer if you ask) and reports what, if anything,
-was limiting it. It changes nothing and tells you which Windows screen to use for each fix.
+was limiting it. It changes nothing. Each finding comes with numbered steps to resolve it, and the
+assistant can open the right Windows screen for you.
 
 | Area | Checks |
 |---|---|
