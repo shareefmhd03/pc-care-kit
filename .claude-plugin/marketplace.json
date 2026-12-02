@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "pc-care",
-      "description": "Read-only PC scan plus user-approved cache cleanup and startup changes. Skills: tuneup, disk, startup, memory, hardware.",
+      "description": "Read-only PC scan and performance check plus user-approved cache cleanup and startup changes. Skills: tuneup, disk, startup, memory, hardware, performance.",
       "category": "productivity",
       "source": "./plugins/pc-care"
     }

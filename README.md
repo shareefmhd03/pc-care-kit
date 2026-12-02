@@ -15,6 +15,23 @@ Windows system files, machine-wide settings, security features or installed soft
 | Startup | `/pc-care:startup` | Lists what starts with Windows; switches off the entries you name |
 | Memory | `/pc-care:memory` | Shows what is using RAM and what you can do about it |
 | Hardware | `/pc-care:hardware` | Read-only report on disk health, memory speed, drivers, device problems |
+| Performance | `/pc-care:performance` | Read-only check for hardware that is being held back (see below) |
+
+### What the performance check looks for
+
+`/pc-care:performance` watches the PC for a few seconds (longer if you ask) and reports what, if anything,
+was limiting it. It changes nothing and tells you which Windows screen to use for each fix.
+
+| Area | Checks |
+|---|---|
+| Processor | Load against actual running speed, power plan and power mode, a capped maximum processor state, heat throttling, firmware speed limits (event 37), time lost to drivers (interrupts/DPC), running on battery |
+| Programs | A program pinned at one full core while the rest sit idle (single-thread limit or stuck loop), windows that are not responding, open programs at low priority or restricted to fewer cores |
+| Graphics | Missing driver (Basic Display Adapter), device errors, work running on the integrated chip while the faster one idles, monitor plugged into the motherboard, per-app graphics preferences, graphics memory full, refresh rate below what the screen lists |
+| Memory | Installed against usable, running speed against rated speed, single-channel setups, mixed modules, memory or commit nearly full, heavy swapping, no page file, 32-bit Windows |
+| Disk | Disk saturated during the sample, Windows on a mechanical disk, low free space, disk health |
+| Cache | Size of each cache and temp folder (the same preview `/pc-care:disk` uses), and whether it matters on this PC |
+
+For a slow game or task, start it first and then run the check, so it measures the PC under that load.
 
 ## Safety design
 
@@ -70,6 +87,7 @@ All scripts live in `plugins/pc-care/scripts` and work without the assistant:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File scan.ps1
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File perf.ps1 -Seconds 20
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File cleanup.ps1
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File cleanup.ps1 -Apply -Targets UserTemp,CrashDumps
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File startup.ps1 -Action List
@@ -85,10 +103,11 @@ pc-care-kit/
   plugins/pc-care/
     .claude-plugin/plugin.json
     RULES.md                 rules every skill follows
-    skills/                  tuneup, disk, startup, memory, hardware
+    skills/                  tuneup, disk, startup, memory, hardware, performance
     scripts/
       lib.ps1                shared helpers
       scan.ps1               read-only system report
+      perf.ps1               read-only performance check (live sample plus settings)
       snapshot.ps1           read-only before/after measurement
       cleanup.ps1            cache and temp cleanup (preview unless -Apply)
       startup.ps1            startup list and on/off switch (preview unless -Apply)

@@ -4,7 +4,7 @@ description: >
   Guided Windows 10/11 tune-up that never runs as Administrator: scans the PC read-only,
   explains what is using disk, memory and startup time, then makes only the changes the
   user approves item by item. Use for broad requests such as "my PC is slow", "tune up my
-  Windows", "clean up my computer". Focused skills: disk, startup, memory, hardware.
+  Windows", "clean up my computer". Focused skills: disk, startup, memory, hardware, performance.
 ---
 
 # Tune-up

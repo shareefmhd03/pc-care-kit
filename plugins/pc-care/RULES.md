@@ -21,7 +21,7 @@ The only commands that may change anything on this machine are:
 | `cleanup.ps1 -Apply -Targets ...` | Deletes cache and temp files in a fixed list of folders under the user's own `%LOCALAPPDATA%` |
 | `startup.ps1 -Action Disable/Enable -Id ... -Apply` | Switches a current-user startup entry off or on (the Task Manager flag; nothing is deleted) |
 
-`scan.ps1`, `snapshot.ps1`, `cleanup.ps1` without `-Apply` and `startup.ps1 -Action List` are read-only.
+`scan.ps1`, `perf.ps1`, `snapshot.ps1`, `cleanup.ps1` without `-Apply` and `startup.ps1 -Action List` are read-only.
 
 Do not write, generate or run any other command that changes the system. In particular, never:
 
